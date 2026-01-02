@@ -3,7 +3,7 @@
 return [
   "creatorName" => "Bijoy LAB",
   "creatorUrl" => "https://bijoylab.com",
-  "templateName" => "PPI",
+  "templateName" => "OSWF",
   "templateSuffix" => "",
   "templateVersion" => "2.0.0",
   "templateFree" => false,
