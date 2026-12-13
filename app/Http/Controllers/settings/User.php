@@ -128,10 +128,12 @@ class User extends Controller
   public function destroy($id)
   {
     $user = UserModel::findOrFail($id);
+    $user->delete();
+
+    // Only after the delete went through, so a refused delete keeps the picture
     if ($user->profile_picture) {
       Storage::delete('public/profile_pictures/' . $user->profile_picture);
     }
-    $user->delete();
 
     return response()->json(null, Response::HTTP_NO_CONTENT);
   }

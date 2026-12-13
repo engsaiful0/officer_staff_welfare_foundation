@@ -245,7 +245,7 @@ $(function () {
             toastr.success(response.message);
           },
           error: function (error) {
-            toastr.error('An error occurred while deleting the payment method.');
+            toastr.error((error.status === 409 && error.responseJSON && error.responseJSON.message) || 'An error occurred while deleting the payment method.');
           }
         });
       }

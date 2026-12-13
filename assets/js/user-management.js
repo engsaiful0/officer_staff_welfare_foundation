@@ -286,7 +286,7 @@ $(function () {
             Swal.fire({
               icon: 'error',
               title: 'Error!',
-              text: 'An error occurred while deleting the user.',
+              text: (error.status === 409 && error.responseJSON && error.responseJSON.message) || 'An error occurred while deleting the user.',
               customClass: {
                 confirmButton: 'btn btn-danger'
               }

@@ -217,7 +217,7 @@ $(function () {
                 toastr.success(response.message);
             },
             error: function (error) {
-                toastr.error('An error occurred.');
+                toastr.error((error.status === 409 && error.responseJSON && error.responseJSON.message) || 'An error occurred.');
                 console.log(error);
             }
         });

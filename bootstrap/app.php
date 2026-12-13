@@ -6,6 +6,9 @@ use Illuminate\Foundation\Configuration\Middleware;
 use App\Http\Middleware\LocaleMiddleware;
 use App\Http\Middleware\CheckPermission;
 use App\Http\Middleware\AuthorizeRoute;
+use App\Exceptions\RecordInUse;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
   ->withRouting(
@@ -28,5 +31,6 @@ return Application::configure(basePath: dirname(__DIR__))
     ]);
   })
   ->withExceptions(function (Exceptions $exceptions) {
-    //
+    // Deleting something still in use: say what uses it instead of a server error
+    $exceptions->render(fn (QueryException $e, Request $request) => RecordInUse::render($e, $request));
   })->create();

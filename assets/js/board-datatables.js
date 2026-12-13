@@ -249,7 +249,7 @@ $(function () {
                     Swal.fire({
                         icon: 'error',
                         title: 'Error!',
-                        text: 'An error occurred.',
+                        text: (error.status === 409 && error.responseJSON && error.responseJSON.message) || 'An error occurred.',
                         customClass: {
                             confirmButton: 'btn btn-primary'
                         },
