@@ -12,7 +12,8 @@ $contentLayout = (isset($container) ? (($container === 'container-xxl') ? "layou
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0" />
 
-  <title>@yield('title') | {{ config('variables.templateName') ?: 'TemplateName' }}@if(!empty(config('variables.templateSuffix'))) - {{ config('variables.templateSuffix') }}@endif
+  <title>@yield('title') |
+   {{ $appSettings->app_name }}
   </title>
   <meta name="description" content="{{ config('variables.templateDescription') ? config('variables.templateDescription') : '' }}" />
   <meta name="keywords" content="{{ config('variables.templateKeyword') ? config('variables.templateKeyword') : '' }}">

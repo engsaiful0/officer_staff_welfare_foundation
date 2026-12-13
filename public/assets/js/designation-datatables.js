@@ -82,14 +82,26 @@ $(function () {
   // --------------------------------------------------------------------
 
   if (dt_basic_table.length) {
+    var getDataUrl = (typeof window.designationUrls !== 'undefined' && window.designationUrls.getData)
+      ? window.designationUrls.getData
+      : (window.AppUtils && window.AppUtils.buildUrl ? window.AppUtils.buildUrl('app/settings/get-designation') : '/app/settings/get-designation');
     dt_basic = dt_basic_table.DataTable({
       ajax: {
-        url: 'app/settings/get-designation',
+        url: getDataUrl,
         type: 'GET',
         dataSrc: 'data',
         beforeSend: function() {
           // Show loading message in table body
           $('.datatables-basic tbody').html('<tr><td colspan="4" class="text-center"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div></td></tr>');
+        },
+        error: function (xhr, error, code) {
+          var msg = 'Failed to load designations. ';
+          if (xhr && xhr.status) msg += 'Status: ' + xhr.status + '. ';
+          if (xhr && xhr.responseJSON && xhr.responseJSON.message) msg += xhr.responseJSON.message;
+          else if (xhr && xhr.responseText) msg += (xhr.responseText.substring(0, 100) || 'Invalid response.');
+          console.error('Designation DataTables Ajax error:', { xhr: xhr, error: error, code: code });
+          if (typeof toastr !== 'undefined') toastr.error(msg);
+          $('.datatables-basic tbody').html('<tr><td colspan="4" class="text-center text-danger">' + msg + '</td></tr>');
         }
       },
       columns: [
@@ -177,7 +189,8 @@ $(function () {
     var id = $('#form-add-new-record').attr('data-id');
 
     if ($new_name != '') {
-      var url = '/app/settings/designation';
+      var baseUrl = (typeof window.designationUrls !== 'undefined' && window.designationUrls.store) ? window.designationUrls.store : (window.AppUtils && window.AppUtils.buildUrl ? window.AppUtils.buildUrl('app/settings/designation') : '/app/settings/designation');
+      var url = baseUrl;
       var method = 'POST';
       var message = 'Designation added successfully.';
       var data = {
@@ -187,7 +200,7 @@ $(function () {
       };
 
       if (id) {
-        url = '/app/settings/designation/' + id;
+        url = (typeof window.designationUrls !== 'undefined' && window.designationUrls.update) ? window.designationUrls.update + '/' + id : (window.AppUtils && window.AppUtils.buildUrl ? window.AppUtils.buildUrl('app/settings/designation/' + id) : '/app/settings/designation/' + id);
         method = 'PUT';
         message = 'Designation updated successfully.';
       }
@@ -246,8 +259,9 @@ $(function () {
         // Show spinner on delete button
         showDeleteSpinner(deleteBtn);
         
+        var deleteUrl = (typeof window.designationUrls !== 'undefined' && window.designationUrls.destroy) ? window.designationUrls.destroy + '/' + data.id : (window.AppUtils && window.AppUtils.buildUrl ? window.AppUtils.buildUrl('app/settings/designation/' + data.id) : '/app/settings/designation/' + data.id);
         $.ajax({
-          url: 'app/settings/designation/' + data.id,
+          url: deleteUrl,
           type: 'DELETE',
           data: {
             _token: $('meta[name="csrf-token"]').attr('content')

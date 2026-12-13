@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\MemberStatus;
 use App\Models\Member;
 use App\Models\Designation;
 use App\Models\Branch;
@@ -26,7 +27,7 @@ class MemberController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Member::with(['designation', 'branch', 'religion', 'introducer', 'nomineeRelation', 'user', 'memberUniqueId']);
+        $query = Member::with(['designation', 'branch', 'religion', 'introducer', 'nomineeRelation', 'user', 'memberUniqueIdRecord']);
 
         // Apply filters
         if ($request->filled('search')) {
@@ -35,8 +36,9 @@ class MemberController extends Controller
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('email', 'like', "%{$search}%")
                     ->orWhere('mobile', 'like', "%{$search}%")
-                    ->orWhere('unique_id', 'like', "%{$search}%")
-                    ->orWhere('member_unique_id', 'like', "%{$search}%");
+                    ->orWhere('oswf_id', 'like', "%{$search}%")
+                    ->orWhere('member_unique_id', 'like', "%{$search}%")
+                    ->orWhere('employees_id', 'like', "%{$search}%");
             });
         }
 
@@ -50,6 +52,13 @@ class MemberController extends Controller
 
         if ($request->filled('branch_id')) {
             $query->where('branch_id', $request->branch_id);
+        }
+
+        if ($request->filled('status')) {
+            $allowedStatuses = array_map(fn (MemberStatus $c) => $c->value, MemberStatus::cases());
+            if (in_array($request->status, $allowedStatuses, true)) {
+                $query->where('status', $request->status);
+            }
         }
 
         // Apply sorting
@@ -73,19 +82,28 @@ class MemberController extends Controller
      */
     public function create()
     {
-        $designations = Designation::all()->where("designation_type", "Member");
+        $designations = Designation::all();
         $branches = Branch::all();
         $religions = Religion::all();
         $relations = Relation::all();
-        $members = Member::select('id', 'name', 'unique_id')->get();
+        $members = Member::select('id', 'name', 'member_unique_id')->get();
 
         // Get the last serial
         $latest = MemberUniqueId::latest('serial')->first();
         $nextSerial = $latest ? $latest->serial + 1 : 1;
-        // Format as M-0001, M-0002, ...
-        $member_unique_id = 'M-' . str_pad($nextSerial, 4, '0', STR_PAD_LEFT);
+        $member_unique_id = $nextSerial;
 
         return view('content.members.create', compact('designations', 'branches', 'religions', 'relations', 'members', 'member_unique_id', 'nextSerial'));
+    }
+
+    /**
+     * Printable blank manual member form (for applicants / office use).
+     */
+    public function memberFormPrint()
+    {
+        $pageConfigs = ['myLayout' => 'blank'];
+
+        return view('content.members.member-form-print', compact('pageConfigs'));
     }
 
     /**
@@ -95,44 +113,72 @@ class MemberController extends Controller
     {
         // Custom validation messages
         $messages = [
-            'email.unique' => 'This email is already taken.',
+            
             'mobile.unique' => 'This mobile number is already registered.',
-            'nid_number.unique' => 'This NID number is already registered.',
+            'oswf_id.unique' => 'This OSWF ID is already assigned to another member.',
+            'oswf_id.required' => 'OSWF ID is required.',
         ];
 
         // Validation rules
         $validatedData = $request->validate([
             'name' => 'required|string|max:255',
             'father_name' => 'required|string|max:255',
+            'mother_name' => 'required|string|max:255',
+            'spouse_name' => 'required|string|max:255',
             'mobile' => [
                 'required',
                 'string',
                 'max:15',
                 Rule::unique('members', 'mobile'),
             ],
-            'email' => [
-                'required',
-                'string',
-                'max:255',
-                Rule::unique('members', 'email'),
-            ],
-            'nid_number' => [
-                'required',
-                'string',
-                'max:20',
-                Rule::unique('members', 'nid_number'),
-            ],
+
+          
             'picture' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg|max:2048',
+            'diposit_account_number' => 'nullable|string|max:50',
             'designation_id' => 'required|exists:designations,id',
-            'date_of_join' => 'required|date',
+            'date_of_join_in_ibbl' => 'required|date',
+            'date_of_birth' => 'required|date',
             'branch_id' => 'required|exists:branches,id',
+            'religion_id' => 'required|exists:religions,id',
+            'employees_id' => 'required|string|max:50',
+            'oswf_id' => [
+                'required',
+                'string',
+                'max:50',
+                Rule::unique('members', 'oswf_id'),
+            ],
+            'account_opening_date' => 'required|date',
             'present_address' => 'required|string',
             'permanent_address' => 'required|string',
             'introducer_id' => 'nullable|exists:members,id',
-            'religion_id' => 'required|exists:religions,id',
+            'serial' => 'nullable|integer',
+            'member_unique_id' => 'nullable|string|max:50',
             'nominee_name' => 'nullable|string|max:255',
+            'nominee_nid_number' => 'nullable|string|max:255',
+            'nominee_father_name' => 'nullable|string|max:255',
+            'nominee_mother_name' => 'nullable|string|max:255',
+            'nominee_spouse_name' => 'nullable|string|max:255',
             'nominee_relation_id' => 'nullable|exists:relations,id',
             'nominee_phone' => 'nullable|string|max:15',
+            'nominee_present_address' => 'nullable|string',
+            'nominee_permanent_address' => 'nullable|string',
+            'nominee_date_of_birth' => 'nullable|date',
+            'nominee_picture' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg|max:2048',
+            'first_guarantor_name' => 'nullable|string|max:255',
+            'first_guarantor_employees_id' => 'nullable|string|max:50',
+            'first_guarantor_designation_id' => 'nullable|exists:designations,id',
+            'first_guarantor_branch_name' => 'nullable|string|max:255',
+            'first_guarantor_date_of_birth' => 'nullable|date',
+            'first_guarantor_date_of_joining' => 'nullable|date',
+            'first_guarantor_mobile' => 'nullable|string|max:15',
+            'second_guarantor_name' => 'nullable|string|max:255',
+            'second_guarantor_employees_id' => 'nullable|string|max:50',
+            'second_guarantor_designation_id' => 'nullable|exists:designations,id',
+            'second_guarantor_branch_name' => 'nullable|string|max:255',
+            'second_guarantor_date_of_birth' => 'nullable|date',
+            'second_guarantor_date_of_joining' => 'nullable|date',
+            'second_guarantor_mobile' => 'nullable|string|max:15',
+            'status' => ['required', Rule::enum(MemberStatus::class)],
         ], $messages);
 
         $data = $validatedData;
@@ -143,18 +189,22 @@ class MemberController extends Controller
         if ($request->hasFile('picture')) {
             $data['picture'] = $request->file('picture')->store('profile_pictures', 'public');
         }
-
+        if ($request->hasFile('nominee_picture')) {
+            $data['nominee_picture'] = $request->file('nominee_picture')->store('profile_pictures', 'public');
+        }
         $data['user_id'] = $userId;
 
-        // Create member (unique_id, temp_username, temp_password will be auto-generated by model)
-        $member = Member::create($data);
+        // member_unique_id / serial live in member_unique_ids; unique_id is auto-generated on members
+        $memberPayload = collect($data)->except('member_unique_id', 'serial')->all();
 
-        // Create unique employee ID record for new employee
+        $member = Member::create($memberPayload);
+
+        // Create unique employee ID record for new member
         if (!$request->id) {
             MemberUniqueId::create([
-                'serial' => $request->serial,
+                'serial' => $request->serial ?? $request->get('serial'),
                 'member_id' => $member->id,
-                'member_unique_id' => $request->member_unique_id
+                'member_unique_id' => $request->member_unique_id ?? '',
             ]);
         }
 
@@ -182,8 +232,18 @@ class MemberController extends Controller
      */
     public function show(Member $member)
     {
-        $member->load(['designation', 'branch', 'religion', 'introducer', 'nomineeRelation', 'user']);
-        return response()->json(['member' => $member]);
+        $member->load([
+            'designation',
+            'branch',
+            'religion',
+            'introducer',
+            'nomineeRelation',
+            'user',
+            'memberUniqueIdRecord',
+            'firstGuarantorDesignation',
+            'secondGuarantorDesignation',
+        ]);
+        return view('content.members.show', compact('member'));
     }
     /**
      * Show the form for editing the specified resource.
@@ -195,7 +255,7 @@ class MemberController extends Controller
         $religions = Religion::all();
         $relations = Relation::all();
         $members = Member::where('id', '!=', $member->id)
-            ->select('id', 'name', 'unique_id')
+            ->select('id', 'name', 'member_unique_id')
             ->get();
 
         return view('content.members.edit', compact(
@@ -219,12 +279,16 @@ class MemberController extends Controller
                 'email.unique' => 'This email is already taken.',
                 'mobile.unique' => 'This mobile number is already registered.',
                 'nid_number.unique' => 'This NID number is already registered.',
+                'oswf_id.unique' => 'This OSWF ID is already assigned to another member.',
+                'oswf_id.required' => 'OSWF ID is required.',
             ];
 
             // Validation rules
             $validatedData = $request->validate([
                 'name' => 'required|string|max:255',
                 'father_name' => 'required|string|max:255',
+                'mother_name' => 'nullable|string|max:255',
+                'spouse_name' => 'nullable|string|max:255',
                 'mobile' => [
                     'required',
                     'string',
@@ -232,30 +296,58 @@ class MemberController extends Controller
                     Rule::unique('members', 'mobile')->ignore($member->id),
                 ],
                 'email' => [
-                    'required',
+                    'nullable',
                     'string',
                     'email',
                     'max:255',
                     Rule::unique('members', 'email')->ignore($member->id),
                 ],
-                'nid_number' => [
+                'diposit_account_number' => 'nullable|string|max:50',
+                'designation_id' => 'required|exists:designations,id',
+                'date_of_join_in_ibbl' => 'nullable|date',
+                'date_of_birth' => 'nullable|date',
+                'branch_id' => 'required|exists:branches,id',
+                'religion_id' => 'required|exists:religions,id',
+                'employees_id' => 'nullable|string|max:50',
+                'oswf_id' => [
                     'required',
                     'string',
-                    'max:20',
-                    Rule::unique('members', 'nid_number')->ignore($member->id),
+                    'max:50',
+                    Rule::unique('members', 'oswf_id')->ignore($member->id),
                 ],
-                'designation_id' => 'required|exists:designations,id',
-                'date_of_join' => 'required|date',
-                'branch_id' => 'required|exists:branches,id',
+                'account_opening_date' => 'required|date',
                 'present_address' => 'required|string',
                 'permanent_address' => 'required|string',
                 'introducer_id' => 'nullable|exists:members,id',
-                'religion_id' => 'required|exists:religions,id',
+                'member_unique_id' => 'nullable|string|max:50',
+                'serial' => 'nullable|integer',
                 'nominee_name' => 'nullable|string|max:255',
+                'nominee_father_name' => 'nullable|string|max:255',
+                'nominee_mother_name' => 'nullable|string|max:255',
+                'nominee_spouse_name' => 'nullable|string|max:255',
                 'nominee_relation_id' => 'nullable|exists:relations,id',
                 'nominee_phone' => 'nullable|string|max:15',
-                'member_unique_id' => 'nullable|string|max:50',
+                'nominee_present_address' => 'nullable|string',
+                'nominee_permanent_address' => 'nullable|string',
+                'nominee_nid_number' => 'nullable|string|max:255',
+                'nominee_date_of_birth' => 'nullable|date',
                 'picture' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg|max:2048',
+                'nominee_picture' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg|max:2048',
+                'first_guarantor_name' => 'nullable|string|max:255',
+                'first_guarantor_employees_id' => 'nullable|string|max:50',
+                'first_guarantor_designation_id' => 'nullable|exists:designations,id',
+                'first_guarantor_branch_name' => 'nullable|string|max:255',
+                'first_guarantor_date_of_birth' => 'nullable|date',
+                'first_guarantor_date_of_joining' => 'nullable|date',
+                'first_guarantor_mobile' => 'nullable|string|max:15',
+                'second_guarantor_name' => 'nullable|string|max:255',
+                'second_guarantor_employees_id' => 'nullable|string|max:50',
+                'second_guarantor_designation_id' => 'nullable|exists:designations,id',
+                'second_guarantor_branch_name' => 'nullable|string|max:255',
+                'second_guarantor_date_of_birth' => 'nullable|date',
+                'second_guarantor_date_of_joining' => 'nullable|date',
+                'second_guarantor_mobile' => 'nullable|string|max:15',
+                'status' => ['required', Rule::enum(MemberStatus::class)],
             ], $messages);
 
             // Handle image upload
@@ -266,29 +358,61 @@ class MemberController extends Controller
                 }
                 $validatedData['picture'] = $request->file('picture')->store('profile_pictures', 'public');
             }
+            if ($request->hasFile('nominee_picture')) {
+                // Delete old picture if exists
+                if ($member->nominee_picture && Storage::disk('public')->exists($member->nominee_picture)) {
+                    Storage::disk('public')->delete($member->nominee_picture);
+                }
+                $validatedData['nominee_picture'] = $request->file('nominee_picture')->store('profile_pictures', 'public');
+            }
 
-            // Update member record
-            $member->update($validatedData);
+            // Update member record (exclude member_unique_id - it belongs to member_unique_ids table)
+            $memberData = collect($validatedData)->except('member_unique_id', 'serial')->all();
+            // members.email is NOT NULL — do not overwrite with empty value
+            if (array_key_exists('email', $memberData) && trim((string) ($memberData['email'] ?? '')) === '') {
+                $memberData['email'] = $member->getOriginal('email')
+                    ?: $member->user?->email
+                    ?: 'member' . $member->id . '@placeholder.local';
+            }
+            $member->update($memberData);
 
-            // Handle MemberUniqueId relationship
+            // Handle MemberUniqueId: only update when value changed and is unique
             if ($request->filled('member_unique_id')) {
-                $memberUniqueId = $member->memberUniqueId;
-                if ($memberUniqueId) {
-                    $memberUniqueId->update(['member_unique_id' => $request->member_unique_id]);
+                $memberUniqueId = $member->memberUniqueIdRecord()->first();
+                $newValue = trim($request->member_unique_id);
+                if ($memberUniqueId && is_object($memberUniqueId)) {
+                    $currentValue = $memberUniqueId->member_unique_id ?? '';
+                    if ($newValue !== $currentValue) {
+                        $request->validate([
+                            'member_unique_id' => [
+                                'required',
+                                'string',
+                                'max:50',
+                                Rule::unique('member_unique_ids', 'member_unique_id')->ignore($memberUniqueId->id),
+                            ],
+                        ], ['member_unique_id.unique' => 'This Member ID is already assigned to another member.']);
+                        $memberUniqueId->update(['member_unique_id' => $newValue]);
+                    }
                 } else {
+                    $request->validate([
+                        'member_unique_id' => 'required|string|max:50|unique:member_unique_ids,member_unique_id',
+                    ], ['member_unique_id.unique' => 'This Member ID is already assigned to another member.']);
                     MemberUniqueId::create([
                         'member_id' => $member->id,
-                        'member_unique_id' => $request->member_unique_id,
+                        'member_unique_id' => $newValue,
                         'serial' => $request->get('serial', 1),
                     ]);
                 }
             }
 
-            // Update linked user account
+            // Update linked user account (users.email is NOT NULL — keep existing if member email is empty)
             if ($member->user) {
+                $userEmail = $member->email && trim($member->email) !== ''
+                    ? $member->email
+                    : $member->user->email;
                 $member->user->update([
                     'name' => $member->name,
-                    'email' => $member->email,
+                    'email' => $userEmail,
                 ]);
             }
 
@@ -299,11 +423,17 @@ class MemberController extends Controller
                 'updated_fields' => array_keys($validatedData)
             ]);
 
-            return response()->json([
+            $payload = [
                 'success' => true,
                 'message' => 'Member updated successfully.',
-                'member' => $member->load(['designation', 'branch', 'religion', 'introducer', 'memberUniqueId']),
-            ]);
+                'redirect_url' => route('members.view-member'),
+                'member' => $member->load(['designation', 'branch', 'religion', 'introducer', 'memberUniqueIdRecord']),
+            ];
+
+            if ($request->ajax() || $request->expectsJson()) {
+                return response()->json($payload);
+            }
+            return redirect()->route('members.view-member')->with('success', $payload['message']);
 
         } catch (\Illuminate\Validation\ValidationException $e) {
             return response()->json([
@@ -356,7 +486,7 @@ class MemberController extends Controller
      */
     public function getMembers()
     {
-        $members = Member::select('id', 'name', 'unique_id')->get();
+        $members = Member::select('id', 'name', 'member_unique_id')->get();
         return response()->json(['members' => $members]);
     }
 
@@ -413,7 +543,7 @@ class MemberController extends Controller
      */
     public function exportExcel(Request $request)
     {
-        $query = Member::with(['designation', 'branch', 'religion', 'introducer', 'nomineeRelation', 'user', 'memberUniqueId']);
+        $query = Member::with(['designation', 'branch', 'religion', 'introducer', 'nomineeRelation', 'user', 'memberUniqueIdRecord']);
 
         // Apply same filters as index
         if ($request->filled('search')) {
@@ -422,7 +552,7 @@ class MemberController extends Controller
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('email', 'like', "%{$search}%")
                     ->orWhere('mobile', 'like', "%{$search}%")
-                    ->orWhere('unique_id', 'like', "%{$search}%")
+                    ->orWhere('member_unique_id', 'like', "%{$search}%")
                     ->orWhere('member_unique_id', 'like', "%{$search}%");
             });
         }
@@ -437,6 +567,13 @@ class MemberController extends Controller
 
         if ($request->filled('branch_id')) {
             $query->where('branch_id', $request->branch_id);
+        }
+
+        if ($request->filled('status')) {
+            $allowedStatuses = array_map(fn (MemberStatus $c) => $c->value, MemberStatus::cases());
+            if (in_array($request->status, $allowedStatuses, true)) {
+                $query->where('status', $request->status);
+            }
         }
 
         // Apply same sorting as index
@@ -454,7 +591,7 @@ class MemberController extends Controller
      */
     public function exportPdf(Request $request)
     {
-        $query = Member::with(['designation', 'branch', 'religion', 'introducer', 'nomineeRelation', 'user', 'memberUniqueId']);
+        $query = Member::with(['designation', 'branch', 'religion', 'introducer', 'nomineeRelation', 'user', 'memberUniqueIdRecord']);
 
         // Apply same filters as index
         if ($request->filled('search')) {
@@ -463,7 +600,7 @@ class MemberController extends Controller
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('email', 'like', "%{$search}%")
                     ->orWhere('mobile', 'like', "%{$search}%")
-                    ->orWhere('unique_id', 'like', "%{$search}%")
+                    ->orWhere('member_unique_id', 'like', "%{$search}%")
                     ->orWhere('member_unique_id', 'like', "%{$search}%");
             });
         }
@@ -478,6 +615,13 @@ class MemberController extends Controller
 
         if ($request->filled('branch_id')) {
             $query->where('branch_id', $request->branch_id);
+        }
+
+        if ($request->filled('status')) {
+            $allowedStatuses = array_map(fn (MemberStatus $c) => $c->value, MemberStatus::cases());
+            if (in_array($request->status, $allowedStatuses, true)) {
+                $query->where('status', $request->status);
+            }
         }
 
         // Apply same sorting as index

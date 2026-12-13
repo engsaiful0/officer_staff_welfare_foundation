@@ -36,7 +36,7 @@
                     <div class="col-md-3">
                         <label for="search" class="form-label">Search</label>
                         <input type="text" class="form-control" id="search" name="search" 
-                               value="{{ request('search') }}" placeholder="Search by name, email, mobile, or ID">
+                               value="{{ request('search') }}" placeholder="Search by name, email, mobile, OSWF ID, or Member ID">
                     </div>
                     <div class="col-md-2">
                         <label for="mobile" class="form-label">Mobile</label>
@@ -66,11 +66,22 @@
                         </select>
                     </div>
                     <div class="col-md-2">
+                        <label for="status" class="form-label">Status</label>
+                        <select class="form-select" id="status" name="status">
+                            <option value="">All statuses</option>
+                            @foreach(\App\Enums\MemberStatus::cases() as $case)
+                                <option value="{{ $case->value }}" {{ request('status') === $case->value ? 'selected' : '' }}>
+                                    {{ $case->label() }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-2">
                         <label for="sort_by" class="form-label">Sort By</label>
                         <select class="form-select" id="sort_by" name="sort_by">
                             <option value="created_at" {{ request('sort_by') == 'created_at' ? 'selected' : '' }}>Created Date</option>
                             <option value="name" {{ request('sort_by') == 'name' ? 'selected' : '' }}>Name</option>
-                            <option value="date_of_join" {{ request('sort_by') == 'date_of_join' ? 'selected' : '' }}>Join Date</option>
+                            <option value="date_of_join_in_ibbl" {{ request('sort_by') == 'date_of_join_in_ibbl' ? 'selected' : '' }}>Join Date</option>
                             <option value="mobile" {{ request('sort_by') == 'mobile' ? 'selected' : '' }}>Mobile</option>
                         </select>
                     </div>
@@ -113,19 +124,24 @@
 
             <!-- Members Table -->
             <div class="table-responsive">
-                <table class="table table-hover">
+                <table class="table table-bordered table-hover">
                     <thead class="table-light">
                         <tr>
                             <th>#</th>
                             <th>Photo</th>
                             <th>Name</th>
-                            <th>Unique ID</th>
+                            <th>IBBL Employee ID</th>
+                            <th>OSWF ID</th>
+                            <th>Member ID</th>
                             <th>Designation</th>
                             <th>Branch</th>
                             <th>Email</th>
                             <th>Mobile</th>
                             <th>Join Date</th>
-                            <th>Actions</th>
+                            <th>Status</th>
+                            <th>View</th>
+                            <th>Edit</th>
+                            <th>Delete</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -147,43 +163,57 @@
                             <td>
                                 <div class="d-flex flex-column">
                                     <h6 class="mb-0">{{ $member->name }}</h6>
-                                    <small class="text-muted">{{ $member->memberUniqueId ? $member->memberUniqueId->member_unique_id : 'N/A' }}</small>
+                                    
                                 </div>
                             </td>
                             <td>
-                                <span class="badge bg-label-info">{{ $member->unique_id }}</span>
+                            {{ $member->employees_id }}
+                            </td>
+                            <td>
+                               {{ $member->oswf_id ?? '—' }}
+                            </td>
+                            <td>
+                               {{ $member->member_unique_id }}
                             </td>
                             <td>{{ $member->designation ? $member->designation->designation_name : 'N/A' }}</td>
                             <td>{{ $member->branch ? $member->branch->branch_name : 'N/A' }}</td>
                             <td>{{ $member->email }}</td>
                             <td>{{ $member->mobile }}</td>
-                            <td>{{ $member->date_of_join ? $member->date_of_join->format('M d, Y') : 'N/A' }}</td>
+                            <td>{{ $member->date_of_join_in_ibbl ? $member->date_of_join_in_ibbl->format('M d, Y') : 'N/A' }}</td>
                             <td>
-                                <div class="dropdown">
-                                    <button type="button" class="btn p-0 dropdown-toggle" data-bs-toggle="dropdown">
-                                        <i class="bx bx-dots-vertical-rounded"></i>
-                                    </button>
-                                    <div class="dropdown-menu">
-                                        <a class="dropdown-item" href="{{ route('members.show', $member) }}">
-                                            <i class="bx bx-show me-1"></i>View
-                                        </a>
-                                        
-                                        <a class="dropdown-item" href="{{ route('members.edit', $member) }}">
-                                            <i class="bx bx-edit me-1"></i>Edit
-                                        </a>
-                                      
-                                        <a class="dropdown-item text-danger" href="#" 
-                                           onclick="deleteMember({{ $member->id }}, '{{ $member->name }}')">
-                                            <i class="bx bx-trash me-1"></i>Delete
-                                        </a>
-                                        
-                                    </div>
-                                </div>
+                                @php
+                                    $ms = $member->status instanceof \App\Enums\MemberStatus ? $member->status : \App\Enums\MemberStatus::tryFrom((string) ($member->status ?? ''));
+                                @endphp
+                                @if($ms)
+                                    @php
+                                        $badge = $ms === \App\Enums\MemberStatus::ACTIVE ? 'success'
+                                            : (in_array($ms, [\App\Enums\MemberStatus::SUSPENDED, \App\Enums\MemberStatus::CLOSED, \App\Enums\MemberStatus::FROZEN], true) ? 'danger' : 'warning');
+                                    @endphp
+                                    <span class="badge bg-{{ $badge }}">{{ $ms->label() }}</span>
+                                @else
+                                    <span class="text-muted">—</span>
+                                @endif
+                            </td>
+                            <td>
+                                <a class="btn btn-sm btn-text-secondary rounded-pill btn-icon member-edit" href="{{ route('members.show', $member) }}">
+                                    <i class="ti ti-eye ti-md"></i>
+                                </a>
+                            </td>
+                            <td>
+                                <a class="btn btn-sm btn-text-secondary rounded-pill btn-icon member-edit" href="{{ route('members.edit', $member) }}">
+                                    <i class="ti ti-pencil ti-md"></i>
+                                </a>
+                            </td>
+                            <td>
+                                <a class="btn btn-sm btn-text-secondary rounded-pill btn-icon delete-member" href="#" 
+                                   onclick="deleteMember({{ $member->id }}, '{{ $member->name }}')">
+                                    <i class="ti ti-trash ti-md"></i>
+                                </a>
                             </td>
                         </tr>
                         @empty
                         <tr>
-                            <td colspan="10" class="text-center py-4">
+                            <td colspan="14" class="text-center py-4">
                                 <div class="d-flex flex-column align-items-center">
                                     <i class="bx bx-user-x display-4 text-muted mb-2"></i>
                                     <h6 class="text-muted">No members found</h6>
@@ -255,7 +285,7 @@ function deleteMember(memberId, memberName) {
 
 // Auto-submit form on filter change
 document.addEventListener('DOMContentLoaded', function() {
-    const filterInputs = document.querySelectorAll('#search, #mobile, #designation_id, #branch_id');
+    const filterInputs = document.querySelectorAll('#search, #mobile, #designation_id, #branch_id, #status');
     filterInputs.forEach(input => {
         input.addEventListener('change', function() {
             this.form.submit();

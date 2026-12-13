@@ -62,12 +62,14 @@ use App\Http\Controllers\settings\Religion;
 use App\Http\Controllers\settings\AppSettings;
 use App\Http\Controllers\settings\PaymentMethod;
 use App\Http\Controllers\settings\Nationality;
+use App\Http\Controllers\settings\Permission as PermissionSettings;
 
 use App\Http\Controllers\settings\Month;
 
 use App\Http\Controllers\settings\User;
 
 use App\Http\Controllers\settings\Branch;
+use App\Http\Controllers\settings\Zone;
 use App\Http\Controllers\settings\Relation;
 use App\Http\Controllers\settings\InvestmentType;
 use App\Http\Controllers\settings\DepositType;
@@ -81,6 +83,10 @@ use App\Http\Controllers\FeeCollectController;
 use App\Http\Controllers\ReportController;
 
 use App\Http\Controllers\StudentFinalReportController;
+
+use App\Http\Controllers\HpsmOpeningAccountController;
+use App\Http\Controllers\HpsmCollectionController;
+use App\Http\Controllers\HpsmReportController;
 
 
 Route::get('/app/expense-report', [ReportController::class, 'expenseReport'])->name('expense-report');
@@ -135,6 +141,13 @@ Route::get('/app/settings/get-nationality', [Nationality::class, 'getNationaliti
 Route::post('/app/settings/nationality', [Nationality::class, 'store'])->name('app-settings-nationality.store');
 Route::put('/app/settings/nationality/{id}', [Nationality::class, 'update'])->name('app-settings-nationality.update');
 Route::delete('/app/settings/nationality/{id}', [Nationality::class, 'destroy'])->name('app-settings-nationality.destroy');
+
+// Permission Settings (mirrors Nationality CRUD style)
+Route::get('/app/settings/permission', [PermissionSettings::class, 'index'])->name('app-settings-permission');
+Route::get('/app/settings/get-permission', [PermissionSettings::class, 'getPermissions'])->name('app-settings-get-permission');
+Route::post('/app/settings/permission', [PermissionSettings::class, 'store'])->name('app-settings-permission.store');
+Route::put('/app/settings/permission/{id}', [PermissionSettings::class, 'update'])->name('app-settings-permission.update');
+Route::delete('/app/settings/permission/{id}', [PermissionSettings::class, 'destroy'])->name('app-settings-permission.destroy');
 
 
 Route::get('/app/settings/payment-method', [PaymentMethod::class, 'index'])->name('app-settings-payment-method');
@@ -193,6 +206,12 @@ Route::get('/app/settings/get-branch', [Branch::class, 'getbranch'])->name('app-
 Route::post('/app/settings/branch', [Branch::class, 'store'])->name('app-settings-branch.store');
 Route::put('/app/settings/branch/{id}', [Branch::class, 'update'])->name('app-settings-branch.update');
 Route::delete('/app/settings/branch/{id}', [Branch::class, 'destroy'])->name('app-settings-branch.destroy');
+
+Route::get('/app/settings/zone', [Zone::class, 'index'])->name('app-settings-zone');
+Route::get('/app/settings/get-zone', [Zone::class, 'getZone'])->name('app-settings-get-zone');
+Route::post('/app/settings/zone', [Zone::class, 'store'])->name('app-settings-zone.store');
+Route::put('/app/settings/zone/{id}', [Zone::class, 'update'])->name('app-settings-zone.update');
+Route::delete('/app/settings/zone/{id}', [Zone::class, 'destroy'])->name('app-settings-zone.destroy');
 
 Route::get('/app/settings/relation', [Relation::class, 'index'])->name('app-settings-relation');
 Route::get('/app/settings/get-relation', [Relation::class, 'getrelation'])->name('app-settings-get-relation');
@@ -296,6 +315,7 @@ use App\Http\Controllers\RuleController;
 use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\MemberController;
+use App\Http\Controllers\DepositInstallmentAmountController;
 
 Route::get('/app/expenses', [ExpenseController::class, 'index'])->name('expenses.index');
 Route::get('/app/expenses/export-excel', [ExpenseController::class, 'exportExcel'])->name('expenses.export-excel');
@@ -325,6 +345,7 @@ Route::resource('permissions', PermissionController::class)->names([
 Route::resource('members', MemberController::class)->except(['create', 'edit', 'destroy']);
 Route::get('/app/members/view-member', [MemberController::class, 'index'])->name('members.view-member');
 Route::get('/app/members/add-member', [MemberController::class, 'create'])->name('members.add-member')->middleware('permission:member-add');
+Route::get('/app/members/member-form', [MemberController::class, 'memberFormPrint'])->name('members.member-form')->middleware('permission:member-add');
 Route::post('/members', [MemberController::class, 'store'])->name('members.store')->middleware('permission:member-add');
 Route::get('/app/members/{member}/edit', [MemberController::class, 'edit'])->name('members.edit')->middleware('permission:member-edit');
 Route::put('/members/{member}', [MemberController::class, 'update'])->name('members.update')->middleware('permission:member-edit');
@@ -339,6 +360,17 @@ Route::post('/members/check-nid-unique', [MemberController::class, 'checkNidUniq
 Route::get('/members/export/excel', [MemberController::class, 'exportExcel'])->name('members.export-excel');
 Route::get('/members/export/pdf', [MemberController::class, 'exportPdf'])->name('members.export-pdf');
 
+// Monthly Deposit Installment Settings (under Member)
+Route::get('/app/members/monthly-deposit-installment-settings', [DepositInstallmentAmountController::class, 'index'])->name('members.monthly-deposit-installment-settings.index');
+Route::get('/app/members/monthly-deposit-installment-settings/create', [DepositInstallmentAmountController::class, 'create'])->name('members.monthly-deposit-installment-settings.create');
+Route::get('/app/members/monthly-deposit-installment-settings/get-members', [DepositInstallmentAmountController::class, 'getMembers'])->name('members.monthly-deposit-installment-settings.get-members');
+Route::get('/app/members/monthly-deposit-installment-settings/get-data', [DepositInstallmentAmountController::class, 'getData'])->name('members.monthly-deposit-installment-settings.get-data');
+Route::get('/app/members/monthly-deposit-installment-settings/last-amount/{memberId}', [DepositInstallmentAmountController::class, 'getLastAmount'])->name('members.monthly-deposit-installment-settings.last-amount');
+Route::post('/app/members/monthly-deposit-installment-settings', [DepositInstallmentAmountController::class, 'store'])->name('members.monthly-deposit-installment-settings.store');
+Route::get('/app/members/monthly-deposit-installment-settings/{id}', [DepositInstallmentAmountController::class, 'show'])->name('members.monthly-deposit-installment-settings.show');
+Route::put('/app/members/monthly-deposit-installment-settings/{id}', [DepositInstallmentAmountController::class, 'update'])->name('members.monthly-deposit-installment-settings.update');
+Route::delete('/app/members/monthly-deposit-installment-settings/{id}', [DepositInstallmentAmountController::class, 'destroy'])->name('members.monthly-deposit-installment-settings.destroy');
+
 // Investment Module Routes
 use App\Http\Controllers\InvestmentController;
 use App\Http\Controllers\LedgerEntryController;
@@ -347,6 +379,8 @@ use App\Http\Controllers\InvestmentReportController;
 
 // Investment Routes
 Route::resource('investments', InvestmentController::class);
+Route::post('/app/investments/calculate', [InvestmentController::class, 'calculate'])->name('investments.calculate');
+Route::post('/api/investments/calculate', [InvestmentController::class, 'calculate']);
 
 // Investment Payment Routes (must be before parameterized routes)
 use App\Http\Controllers\InvestmentPaymentController;
@@ -406,6 +440,8 @@ use App\Http\Controllers\DepositController;
 use App\Http\Controllers\DepositLedgerController;
 use App\Http\Controllers\DepositImportController;
 use App\Http\Controllers\DepositReportController;
+use App\Http\Controllers\QuardController;
+use App\Http\Controllers\QuardPaymentController;
 
 // Deposit Routes
 Route::resource('deposits', DepositController::class);
@@ -463,3 +499,79 @@ Route::get('/app/deposits/reports/interest', [DepositReportController::class, 'i
 Route::get('/app/deposits/reports/maturity', [DepositReportController::class, 'maturityReport'])->name('deposits.reports.maturity');
 Route::get('/app/deposits/reports/export-pdf', [DepositReportController::class, 'exportPdf'])->name('deposits.reports.export-pdf');
 Route::get('/app/deposits/reports/export-excel', [DepositReportController::class, 'exportExcel'])->name('deposits.reports.export-excel');
+
+// Quard Module Routes
+Route::resource('quards', QuardController::class);
+Route::get('/app/quards/view-quards', [QuardController::class, 'index'])->name('quards.view-quards');
+Route::get('/app/quards/add-quard', [QuardController::class, 'create'])->name('quards.add-quard');
+Route::get('/app/quards/member-total-deposits/{memberId}', [QuardController::class, 'getMemberTotalDeposits'])->name('quards.member-total-deposits');
+
+// Quard Payment Module Routes
+Route::get('/app/quard-payment/add-quard-payment', [QuardPaymentController::class, 'create'])
+    ->name('quard-payment.add-quard-payment');
+Route::get('/app/quard-payment/view-quard-payment', [QuardPaymentController::class, 'index'])
+    ->name('quard-payment.view-quard-payment');
+Route::get('/app/quard-payment/quard-amount/{memberId}', [QuardPaymentController::class, 'getQuardAmountForMember'])
+    ->name('quard-payment.get-quard-amount');
+Route::post('/app/quard-payment', [QuardPaymentController::class, 'store'])
+    ->name('quard-payment.store');
+Route::get('/app/quard-payment/{quardPayment}/edit', [QuardPaymentController::class, 'edit'])
+    ->name('quard-payment.edit');
+Route::put('/app/quard-payment/{quardPayment}', [QuardPaymentController::class, 'update'])
+    ->name('quard-payment.update');
+Route::delete('/app/quard-payment/{quardPayment}', [QuardPaymentController::class, 'destroy'])
+    ->name('quard-payment.destroy');
+
+// HPSM — Anuity to Reducing / opening HPSM reducing accounts
+// Backward-compatible routes for existing UI menu ("Anuity To HPSM")
+Route::get('/app/anuity-to-hpsm/add-anuity-to-hpsm', [HpsmOpeningAccountController::class, 'create'])
+    ->name('anuity-to-hpsm.add-anuity-to-hpsm');
+Route::get('/app/anuity-to-hpsm/view-anuity-to-hpsm', [HpsmOpeningAccountController::class, 'index'])
+    ->name('anuity-to-hpsm.view-anuity-to-hpsm');
+
+Route::get('hpsm-reports/due', [HpsmReportController::class, 'dueReport'])->name('hpsm-reports.due');
+Route::get('hpsm-reports/collection', [HpsmReportController::class, 'collectionReport'])->name('hpsm-reports.collection');
+Route::get('hpsm-reports/member-statement', [HpsmReportController::class, 'memberStatement'])->name('hpsm-reports.member-statement');
+
+Route::get('hpsm-opening-accounts/{hpsm_opening_account}/schedule', [HpsmOpeningAccountController::class, 'schedule'])->name('hpsm-opening-accounts.schedule');
+Route::get('hpsm-opening-accounts/{hpsm_opening_account}/ledger', [HpsmOpeningAccountController::class, 'ledger'])->name('hpsm-opening-accounts.ledger');
+Route::get('hpsm-opening-accounts/{hpsm_opening_account}/print-schedule', [HpsmOpeningAccountController::class, 'printSchedule'])->name('hpsm-opening-accounts.print-schedule');
+
+Route::get('hpsm-collections/{hpsm_collection}/receipt', [HpsmCollectionController::class, 'receipt'])->name('hpsm-collections.receipt');
+
+Route::resource('hpsm-opening-accounts', HpsmOpeningAccountController::class);
+Route::resource('hpsm-collections', HpsmCollectionController::class)->except(['edit', 'update', 'destroy']);
+
+// Member deductions
+use App\Http\Controllers\MemberDeductionController;
+Route::get('/app/deductions/add-deduction', [MemberDeductionController::class, 'create'])
+    ->name('deductions.add-deduction')
+    ->middleware('permission:add-deduction');
+Route::get('/app/deductions/calculate-amounts', [MemberDeductionController::class, 'calculateAmounts'])
+    ->name('deductions.calculate-amounts')
+    ->middleware('permission:add-deduction');
+Route::post('/app/deductions', [MemberDeductionController::class, 'store'])
+    ->name('deductions.store')
+    ->middleware('permission:add-deduction');
+Route::post('/app/deductions/generate-monthly', [MemberDeductionController::class, 'generateMonthly'])
+    ->name('deductions.generate-monthly')
+    ->middleware('permission:add-deduction');
+Route::get('/app/deductions/export-excel', [MemberDeductionController::class, 'exportExcel'])
+    ->name('deductions.export-excel');
+Route::get('/app/deductions/export-print', [MemberDeductionController::class, 'exportPrint'])
+    ->name('deductions.export-print');
+Route::get('/app/deductions/{member_deduction}/edit', [MemberDeductionController::class, 'edit'])
+    ->name('deductions.edit')
+    ->middleware('permission:add-deduction');
+Route::put('/app/deductions/{member_deduction}', [MemberDeductionController::class, 'update'])
+    ->name('deductions.update')
+    ->middleware('permission:add-deduction');
+Route::delete('/app/deductions/{member_deduction}', [MemberDeductionController::class, 'destroy'])
+    ->name('deductions.destroy')
+    ->middleware('permission:add-deduction');
+Route::get('/app/deductions/monthly-deduction-list', [MemberDeductionController::class, 'index'])
+    ->name('deductions.monthly-deduction-list')
+    ->middleware('permission:add-deduction');
+Route::get('/app/deductions/view-deduction', [MemberDeductionController::class, 'index'])
+    ->name('deductions.view-deduction')
+    ->middleware('permission:view-deduction');
