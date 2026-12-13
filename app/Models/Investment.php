@@ -81,7 +81,24 @@ class Investment extends Model
 
     public function getRatePercentageAttribute()
     {
-        return $this->rate * 100;
+        return round($this->rate_fraction * 100, 4);
+    }
+
+    /**
+     * Annual rate as a fraction (0.15 = 15%). Use this in calculations, not the raw
+     * column: some older rows hold the percentage itself (12 instead of 0.12).
+     */
+    public function getRateFractionAttribute(): float
+    {
+        return self::rateToFraction((float) $this->rate);
+    }
+
+    /**
+     * Users may enter 12 or 0.12 for 12%. Values of 1 and above are percentages.
+     */
+    public static function rateToFraction(float $rate): float
+    {
+        return $rate >= 1 ? $rate / 100 : $rate;
     }
 
     public function getCurrentBalanceAttribute()

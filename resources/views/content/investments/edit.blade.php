@@ -112,7 +112,7 @@
                             <div class="col-md-3">
                                 <label for="rate" class="form-label">Interest Rate <span class="text-danger">*</span></label>
                                 <div class="input-group">
-                                    <input placeholder="Enter Interest Rate" type="number" class="form-control @error('rate') is-invalid @enderror"
+                                    <input placeholder="Enter Interest Rate" type="number" step="0.01" min="0" class="form-control @error('rate') is-invalid @enderror"
                                         id="rate" name="interest_rate" value="{{ old('interest_rate', $investment->rate_percentage) }}" required>
                                     <span class="input-group-text">%</span>
                                 </div>
@@ -240,7 +240,7 @@
                 return;
             }
 
-            if (interestRate > 1) {
+            if (interestRate >= 1) {
                 interestRate = interestRate / 100;
             }
 

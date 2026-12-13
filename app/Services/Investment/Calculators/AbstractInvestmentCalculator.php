@@ -4,6 +4,7 @@ namespace App\Services\Investment\Calculators;
 
 use App\Contracts\Investment\InvestmentCalculatorInterface;
 use App\DTO\Investment\InvestmentCalculationResult;
+use App\Models\Investment;
 use Carbon\Carbon;
 use InvalidArgumentException;
 
@@ -51,7 +52,7 @@ abstract class AbstractInvestmentCalculator implements InvestmentCalculatorInter
         }
 
         // Accept 15 or 0.15 for 15% p.a.
-        $annualPercent = $rate > 1 ? $rate : ($rate * 100);
+        $annualPercent = Investment::rateToFraction($rate) * 100;
 
         $paymentType = strtolower((string) ($input['payment_type'] ?? 'monthly'));
         if ($paymentType !== 'monthly') {
@@ -105,6 +106,6 @@ abstract class AbstractInvestmentCalculator implements InvestmentCalculatorInter
 
     protected function scheduleDate(Carbon $start, int $installmentNumber): string
     {
-        return $start->copy()->addMonths($installmentNumber - 1)->toDateString();
+        return $start->copy()->addMonthsNoOverflow($installmentNumber - 1)->toDateString();
     }
 }

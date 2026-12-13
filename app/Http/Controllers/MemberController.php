@@ -374,6 +374,7 @@ class MemberController extends Controller
                     ?: $member->user?->email
                     ?: 'member' . $member->id . '@placeholder.local';
             }
+            $ownsUser = $member->ownsLinkedUser();
             $member->update($memberData);
 
             // Handle MemberUniqueId: only update when value changed and is unique
@@ -406,7 +407,7 @@ class MemberController extends Controller
             }
 
             // Update linked user account (users.email is NOT NULL — keep existing if member email is empty)
-            if ($member->user) {
+            if ($ownsUser) {
                 $userEmail = $member->email && trim($member->email) !== ''
                     ? $member->email
                     : $member->user->email;
@@ -463,17 +464,22 @@ class MemberController extends Controller
      */
     public function destroy(Member $member)
     {
+        if ($member->hasFinancialRecords()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This member has deposits, investments or other financial records and cannot be deleted. Set the status to Closed instead.',
+            ], 422);
+        }
+
         // Delete associated files
         if ($member->picture && Storage::disk('public')->exists($member->picture)) {
             Storage::disk('public')->delete($member->picture);
         }
 
-        // Delete user account
-        if ($member->user) {
-            $member->user->delete();
-        }
+        $linkedUser = $member->ownsLinkedUser() ? $member->user : null;
 
         $member->delete();
+        $linkedUser?->delete();
 
         return response()->json([
             'success' => true,

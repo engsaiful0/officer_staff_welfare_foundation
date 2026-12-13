@@ -58,7 +58,7 @@ class HpsmInstallmentScheduleGenerator
                 /** @var HpsmInstallment $row */
                 $row = $account->installments()->create([
                     'installment_no' => $i,
-                    'installment_date' => $openDate->copy()->addMonths($i - 1)->toDateString(),
+                    'installment_date' => $openDate->copy()->addMonthsNoOverflow($i - 1)->toDateString(),
                     'opening_principal' => $openingPrincipal,
                     'principal_amount' => $principalAmt,
                     'pre_rent_amount' => $preRent,

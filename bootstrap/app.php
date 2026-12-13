@@ -5,7 +5,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use App\Http\Middleware\LocaleMiddleware;
 use App\Http\Middleware\CheckPermission;
-use App\Http\Middleware\EnsureAuthenticatedForApp;
+use App\Http\Middleware\AuthorizeRoute;
 
 return Application::configure(basePath: dirname(__DIR__))
   ->withRouting(
@@ -16,8 +16,13 @@ return Application::configure(basePath: dirname(__DIR__))
   ->withMiddleware(function (Middleware $middleware) {
     $middleware->web([
       LocaleMiddleware::class,
-      EnsureAuthenticatedForApp::class,
+      AuthorizeRoute::class,
     ]);
+    // Check access before route records are looked up
+    $middleware->prependToPriorityList(
+      before: \Illuminate\Routing\Middleware\SubstituteBindings::class,
+      prepend: AuthorizeRoute::class,
+    );
     $middleware->alias([
         'permission' => CheckPermission::class,
     ]);

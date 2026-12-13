@@ -35,7 +35,7 @@ final class BaiMuajjalCalculator extends AbstractInvestmentCalculator
         $emi = $this->money($sellingPrice / $n);
         $principalPer = $this->money($principal / $n);
         $profitPer = $this->money($totalProfit / $n);
-        $maturity = $data['start_date']->copy()->addMonths($n)->toDateString();
+        $maturity = $data['start_date']->copy()->addMonthsNoOverflow($n)->toDateString();
 
         return [
             'product' => 'bai_muajjal',

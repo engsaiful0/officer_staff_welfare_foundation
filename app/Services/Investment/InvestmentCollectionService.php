@@ -177,6 +177,62 @@ class InvestmentCollectionService
     }
 
     /**
+     * Correct a paid collection. The fine follows the corrected payment date, and the
+     * ledger entry and account total follow the corrected amount.
+     *
+     * @param  array<string, mixed>  $input
+     */
+    public function updateCollection(InvestmentInstallment $installment, array $input): InvestmentInstallment
+    {
+        return DB::transaction(function () use ($installment, $input) {
+            $account = InvestmentAccount::where('investment_id', $installment->investment_id)->lockForUpdate()->first();
+            $installment = InvestmentInstallment::whereKey($installment->id)->lockForUpdate()->firstOrFail();
+
+            if ($installment->status !== 'paid') {
+                throw new RuntimeException('Only paid installments can be updated.');
+            }
+
+            $ledgerEntry = $this->paymentLedgerEntry($installment);
+            $oldNetPaid = (float) ($ledgerEntry?->amount
+                ?? (float) $installment->total_amount - (float) $installment->discount_amount);
+
+            $paidDate = Carbon::parse($input['paid_date']);
+            $fine = $installment->calculateFine($paidDate);
+            $daysLate = $installment->getDaysLate($paidDate);
+            $baseTotal = round((float) $installment->principal_amount + (float) $installment->rent + $fine, 2);
+            $discountAmount = round((float) ($input['discount_amount'] ?? 0), 2);
+            $netPaidAmount = max(0, round($baseTotal - $discountAmount, 2));
+
+            $installment->update([
+                'paid_date' => $paidDate,
+                'fine_amount' => $fine,
+                'discount_amount' => $discountAmount,
+                'total_amount' => $baseTotal,
+                'payment_method_id' => $input['payment_method_id'],
+                'transaction_reference' => $input['transaction_reference'] ?? null,
+                'bank_name' => $input['bank_name'] ?? null,
+                'check_number' => $input['check_number'] ?? null,
+                'notes' => $input['notes'] ?? null,
+                'updated_by' => Auth::id(),
+            ]);
+
+            $ledgerEntry?->update([
+                'entry_date' => $paidDate,
+                'amount' => $netPaidAmount,
+                'description' => $this->paymentDescription($installment, $fine, $daysLate, $discountAmount, $netPaidAmount),
+            ]);
+
+            if ($account) {
+                $account->total_payments_made = max(0, (float) $account->total_payments_made - $oldNetPaid + $netPaidAmount);
+                $account->updated_by = Auth::id();
+                $account->save();
+            }
+
+            return $installment;
+        });
+    }
+
+    /**
      * Reverse a paid collection.
      */
     public function reverse(InvestmentInstallment $installment): void
@@ -201,13 +257,7 @@ class InvestmentCollectionService
             $investment = Investment::whereKey($installment->investment_id)->lockForUpdate()->firstOrFail();
             $account = InvestmentAccount::where('investment_id', $investment->id)->lockForUpdate()->first();
 
-            $ledgerEntry = LedgerEntry::where('entity_type', 'investment')
-                ->where('entity_id', $investment->id)
-                ->where('type', 'payment')
-                ->where('description', 'like', '%installment #'.$installment->installment_number.'%')
-                ->orderByDesc('entry_date')
-                ->orderByDesc('id')
-                ->first();
+            $ledgerEntry = $this->paymentLedgerEntry($installment);
 
             $principal = (float) $installment->principal_amount;
             $rent = (float) $installment->rent;
@@ -247,6 +297,7 @@ class InvestmentCollectionService
             if ($account) {
                 $account->total_principal_paid = max(0, (float) $account->total_principal_paid - $principal);
                 $account->total_rent_received = max(0, (float) $account->total_rent_received - $rent);
+                $account->total_interest_received = max(0, (float) $account->total_interest_received - $rent);
                 $account->total_payments_made = max(0, (float) $account->total_payments_made - $paidAmount);
                 $account->total_installments_paid = max(0, (int) $account->total_installments_paid - 1);
                 $account->installments_paid_count = max(0, (int) $account->installments_paid_count - 1);
@@ -264,6 +315,23 @@ class InvestmentCollectionService
             }
             $investment->save();
         });
+    }
+
+    /**
+     * Matches the whole number, so installment #1 does not pick up #10.
+     */
+    private function paymentLedgerEntry(InvestmentInstallment $installment): ?LedgerEntry
+    {
+        $description = 'Payment for installment #'.$installment->installment_number;
+
+        return LedgerEntry::where('entity_type', 'investment')
+            ->where('entity_id', $installment->investment_id)
+            ->where('type', 'payment')
+            ->where(fn ($q) => $q->where('description', $description)
+                ->orWhere('description', 'like', $description.' (%'))
+            ->orderByDesc('entry_date')
+            ->orderByDesc('id')
+            ->first();
     }
 
     private function assertSequentialCollection(int $investmentId, int $installmentNumber): void

@@ -4,12 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\InvestmentAccount;
 use App\Models\InvestmentInstallment;
-use App\Models\LedgerEntry;
 use App\Models\PaymentMethod;
 use App\Models\Member;
 use App\Services\Investment\InvestmentCollectionService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Carbon\Carbon;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -426,60 +424,10 @@ class InvestmentCollectionController extends Controller
         }
 
         try {
-            DB::beginTransaction();
-
-            $targetInstallment = $installment;
-            if ($request->filled('installment_id') && $request->installment_id != $installment->id) {
-                $targetInstallment = InvestmentInstallment::findOrFail($request->installment_id);
-
-                if ($targetInstallment->status !== 'paid') {
-                    DB::rollBack();
-                    if ($request->expectsJson() || $request->ajax()) {
-                        return response()->json([
-                            'success' => false,
-                            'message' => 'Selected installment is not paid and cannot be edited.',
-                        ], 422);
-                    }
-
-                    return redirect()->back()->with('error', 'Selected installment is not paid.');
-                }
-            }
-
-            $paidDate = Carbon::parse($request->paid_date);
-            $discountAmount = (float) ($request->discount_amount ?? 0);
-            $baseTotal = (float) $targetInstallment->principal_amount + (float) $targetInstallment->rent + (float) $targetInstallment->fine_amount;
-            $netPaidAmount = max(0, $baseTotal - $discountAmount);
-
-            $targetInstallment->update([
-                'paid_date' => $paidDate,
-                'discount_amount' => $discountAmount,
-                'total_amount' => $baseTotal,
-                'payment_method_id' => $request->payment_method_id,
-                'transaction_reference' => $request->transaction_reference,
-                'bank_name' => $request->bank_name,
-                'check_number' => $request->check_number,
-                'notes' => $request->notes,
-                'updated_by' => auth()->id(),
-            ]);
-
-            $ledgerEntry = LedgerEntry::where('entity_type', 'investment')
-                ->where('entity_id', $targetInstallment->investment_id)
-                ->where('description', 'like', "%installment #{$targetInstallment->installment_number}%")
-                ->where('type', 'payment')
-                ->orderBy('entry_date', 'desc')
-                ->first();
-
-            if ($ledgerEntry) {
-                $ledgerEntry->update([
-                    'entry_date' => $paidDate,
-                    'amount' => $netPaidAmount,
-                    'description' => "Payment for installment #{$targetInstallment->installment_number}".
-                        ($targetInstallment->fine_amount > 0 ? ' (Fine: ৳'.number_format($targetInstallment->fine_amount, 2).')' : '').
-                        ($discountAmount > 0 ? ' (Discount: ৳'.number_format($discountAmount, 2).', Net: ৳'.number_format($netPaidAmount, 2).')' : ''),
-                ]);
-            }
-
-            DB::commit();
+            $targetInstallment = $request->filled('installment_id')
+                ? InvestmentInstallment::findOrFail($request->installment_id)
+                : $installment;
+            $targetInstallment = $this->collectionService->updateCollection($targetInstallment, $validator->validated());
 
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
@@ -493,8 +441,6 @@ class InvestmentCollectionController extends Controller
             return redirect()->route('investments.collection.show', $targetInstallment)
                 ->with('success', 'Collection updated successfully.');
         } catch (\Exception $e) {
-            DB::rollBack();
-
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => false,

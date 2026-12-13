@@ -60,6 +60,7 @@ class DepositLedgerController extends Controller
         try {
             DB::beginTransaction();
 
+            $deposit = Deposit::whereKey($deposit->id)->lockForUpdate()->firstOrFail();
             $currentBalance = $deposit->current_balance;
             $newBalance = $currentBalance + $request->amount;
 
@@ -73,6 +74,10 @@ class DepositLedgerController extends Controller
                 'description' => $request->description ?: 'Additional deposit',
                 'created_by' => auth()->id()
             ]);
+
+            // Entries can be back-dated, so later balances may change too
+            $deposit->recalculateLedger();
+            $ledgerEntry->refresh();
 
             DB::commit();
 

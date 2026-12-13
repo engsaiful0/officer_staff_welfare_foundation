@@ -6,7 +6,9 @@ use App\Models\Quard;
 use App\Models\QuardPayment;
 use App\Models\Member;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 class QuardPaymentController extends Controller
 {
@@ -67,7 +69,7 @@ class QuardPaymentController extends Controller
         $validator = Validator::make($request->all(), [
             'member_id' => 'required|exists:members,id',
             'quard_id' => 'required|exists:quards,id',
-            'payment_amount' => 'required|numeric|min:0',
+            'payment_amount' => 'required|numeric|min:0.01',
             'payment_date' => 'required|date',
             'notes' => 'nullable|string',
         ]);
@@ -80,13 +82,17 @@ class QuardPaymentController extends Controller
             ], 422);
         }
 
-        $payment = QuardPayment::create([
-            'member_id' => $request->member_id,
-            'quard_id' => $request->quard_id,
-            'payment_amount' => $request->payment_amount,
-            'payment_date' => $request->payment_date,
-            'notes' => $request->notes,
-        ]);
+        $payment = DB::transaction(function () use ($request) {
+            $this->assertPayable($request);
+
+            return QuardPayment::create([
+                'member_id' => $request->member_id,
+                'quard_id' => $request->quard_id,
+                'payment_amount' => $request->payment_amount,
+                'payment_date' => $request->payment_date,
+                'notes' => $request->notes,
+            ]);
+        });
 
         return response()->json([
             'success' => true,
@@ -100,7 +106,7 @@ class QuardPaymentController extends Controller
         $validator = Validator::make($request->all(), [
             'member_id' => 'required|exists:members,id',
             'quard_id' => 'required|exists:quards,id',
-            'payment_amount' => 'required|numeric|min:0',
+            'payment_amount' => 'required|numeric|min:0.01',
             'payment_date' => 'required|date',
             'notes' => 'nullable|string',
         ]);
@@ -113,19 +119,46 @@ class QuardPaymentController extends Controller
             ], 422);
         }
 
-        $quardPayment->update([
-            'member_id' => $request->member_id,
-            'quard_id' => $request->quard_id,
-            'payment_amount' => $request->payment_amount,
-            'payment_date' => $request->payment_date,
-            'notes' => $request->notes,
-        ]);
+        DB::transaction(function () use ($request, $quardPayment) {
+            $this->assertPayable($request, $quardPayment);
+
+            $quardPayment->update([
+                'member_id' => $request->member_id,
+                'quard_id' => $request->quard_id,
+                'payment_amount' => $request->payment_amount,
+                'payment_date' => $request->payment_date,
+                'notes' => $request->notes,
+            ]);
+        });
 
         return response()->json([
             'success' => true,
             'message' => 'Quard payment updated successfully.',
             'data' => $quardPayment->load(['member', 'quard']),
         ]);
+    }
+
+    /**
+     * The qard must belong to the member, and payments may not exceed what is owed.
+     */
+    private function assertPayable(Request $request, ?QuardPayment $editing = null): void
+    {
+        $quard = Quard::whereKey($request->quard_id)->lockForUpdate()->firstOrFail();
+
+        if ((int) $quard->member_id !== (int) $request->member_id) {
+            throw ValidationException::withMessages(['quard_id' => 'This qard belongs to another member.']);
+        }
+
+        $paid = $quard->quardPayments()
+            ->when($editing, fn ($q) => $q->where('id', '!=', $editing->id))
+            ->sum('payment_amount');
+        $due = round((float) $quard->total_payable_amount - (float) $paid, 2);
+
+        if (round((float) $request->payment_amount, 2) > $due) {
+            throw ValidationException::withMessages([
+                'payment_amount' => 'The payment is more than the '.number_format(max(0, $due), 2).' still owed on this qard.',
+            ]);
+        }
     }
 
     public function destroy(Request $request, QuardPayment $quardPayment)

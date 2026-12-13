@@ -487,7 +487,7 @@ class LedgerEntryController extends Controller
     private function calculateInterest(Investment $investment, $entryDate)
     {
         $currentBalance = $investment->current_balance;
-        $rate = $investment->rate;
+        $rate = $investment->rate_fraction;
         
         // Get the last accrual date
         $lastAccrual = LedgerEntry::where('investment_id', $investment->id)

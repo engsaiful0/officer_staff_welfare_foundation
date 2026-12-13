@@ -5,7 +5,8 @@ namespace App\Http\Controllers\authentications;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 
 class LoginBasic extends Controller
 {
@@ -24,9 +25,18 @@ class LoginBasic extends Controller
 
         $loginInput = $request->input('email-username');
         $password = $request->input('password');
-        $fieldType = filter_var($loginInput, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
+        $throttleKey = 'login|'.Str::lower($loginInput).'|'.$request->ip();
 
-        if (Auth::attempt([$fieldType => $loginInput, 'password' => $password])) {
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Too many login attempts. Try again in '.RateLimiter::availableIn($throttleKey).' seconds.',
+            ], 429);
+        }
+
+        // Accounts have no username column; email is the only login name
+        if (Auth::attempt(['email' => $loginInput, 'password' => $password])) {
+            RateLimiter::clear($throttleKey);
             $request->session()->regenerate();
 
             return response()->json([
@@ -36,6 +46,8 @@ class LoginBasic extends Controller
                 
             ]);
         }
+
+        RateLimiter::hit($throttleKey, 60);
 
         return response()->json(['status' => 'error', 'message' => 'Invalid credentials.'], 401);
     }

@@ -56,9 +56,38 @@ class Deposit extends Model
         $lastEntry = $this->ledgerEntries()
             ->orderBy('entry_date', 'desc')
             ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
             ->first();
-        
+
         return $lastEntry ? $lastEntry->balance_after : $this->deposit_amount;
+    }
+
+    /**
+     * Rebuild every running balance, starting from the opening deposit_amount
+     * (which has no ledger entry of its own). Call inside a transaction.
+     *
+     * @throws \RuntimeException if the account would go below zero at any point
+     */
+    public function recalculateLedger(): void
+    {
+        $balance = (float) $this->deposit_amount;
+
+        $entries = $this->ledgerEntries()
+            ->orderBy('entry_date')
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($entries as $entry) {
+            $amount = (float) $entry->amount;
+            $balance = round($balance + ($entry->type === 'withdrawal' ? -$amount : $amount), 2);
+
+            if ($balance < 0) {
+                throw new \RuntimeException('The balance would go below zero on '.$entry->entry_date->format('d/m/Y').'.');
+            }
+
+            $entry->update(['balance_after' => $balance]);
+        }
     }
 
     public function getTotalInterestAccruedAttribute()

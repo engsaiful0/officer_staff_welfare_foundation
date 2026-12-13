@@ -193,7 +193,7 @@ class ProcessInvestmentAccruals extends Command
     private function calculateInterest(Investment $investment, Carbon $date)
     {
         $currentBalance = $investment->current_balance;
-        $rate = $investment->rate;
+        $rate = $investment->rate_fraction;
         
         // Get the last accrual date
         $lastAccrual = LedgerEntry::where('investment_id', $investment->id)

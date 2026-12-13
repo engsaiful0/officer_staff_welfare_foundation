@@ -55,6 +55,10 @@ class EmployeeController extends Controller
      */
     public function store(Request $request)
     {
+        // This action saves both new and edited employees
+        $permission = $request->filled('id') ? 'employee-edit' : 'employee-add';
+        abort_unless($request->user()->isSuperAdmin() || $request->user()->hasPermissionTo($permission), 403);
+
         // Custom validation messages
         $messages = [
             'email.unique' => 'This email is already taken.',

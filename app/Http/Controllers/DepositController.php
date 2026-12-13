@@ -190,6 +190,7 @@ class DepositController extends Controller
                 'deposit_date' => $request->deposit_date,
                 'notes' => $request->notes
             ]);
+            $deposit->recalculateLedger();
 
             DB::commit();
 

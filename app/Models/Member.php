@@ -117,6 +117,27 @@ class Member extends Model
         return $this->belongsTo(User::class);
     }
 
+    /**
+     * Whether the linked user is this member's own login. user_id can also hold the
+     * staff account that registered the member, which must never be edited or deleted here.
+     */
+    public function ownsLinkedUser(): bool
+    {
+        return $this->user
+            && $this->getOriginal('email')
+            && strcasecmp($this->user->email, $this->getOriginal('email')) === 0
+            && ! $this->user->isSuperAdmin();
+    }
+
+    public function hasFinancialRecords(): bool
+    {
+        return $this->deposits()->exists()
+            || $this->investments()->exists()
+            || $this->quards()->exists()
+            || $this->memberDeductions()->exists()
+            || $this->hpsmOpeningAccounts()->withTrashed()->exists();
+    }
+
     public function nomineeRelation()
     {
         return $this->belongsTo(Relation::class, 'nominee_relation_id');

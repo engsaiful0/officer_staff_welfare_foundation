@@ -62,10 +62,10 @@ class InvestmentImportService
                         continue;
                     }
 
-                    $expiryDate = Carbon::parse($startDate)->addMonths($termMonths);
+                    $expiryDate = Carbon::parse($startDate)->addMonthsNoOverflow($termMonths);
 
                     // Convert rate to decimal if it's a percentage
-                    if ($rate > 1) {
+                    if ($rate >= 1) {
                         $rate = $rate / 100;
                     }
 

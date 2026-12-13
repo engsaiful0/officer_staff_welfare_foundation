@@ -8,7 +8,6 @@ use App\Models\Investment;
 use App\Models\Member;
 use App\Models\InvestmentType;
 use App\Models\InvestmentAccountNumber;
-use App\Models\RateHistory;
 use App\Services\Investment\InvestmentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -215,12 +214,12 @@ class InvestmentController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'member_id' => 'required|exists:members,id',
-            'principal_amount' => 'required|numeric|min:0',
+            'principal_amount' => 'required|numeric|min:0.01',
             'investment_type_id' => 'nullable|exists:investment_types,id',
             'calculation_method' => 'nullable|in:annuity,reducing',
             'start_date' => 'required|date',
-            'interest_rate' => 'required|numeric',
-            'investment_years' => 'required|integer|min:1',
+            'interest_rate' => 'required|numeric|min:0',
+            'investment_years' => 'required|integer|min:1|max:30',
             'payment_type' => 'required|in:monthly',
             'status' => 'required|in:active,matured,closed',
             'account_opening_date' => 'nullable|date',
@@ -240,79 +239,26 @@ class InvestmentController extends Controller
         }
 
         try {
-            DB::beginTransaction();
-
-            $oldRate = $investment->rate;
-            $newRate = (float) $request->interest_rate;
-            if ($newRate > 1) {
-                $newRate = $newRate / 100;
-            }
-            $rateChanged = (float) $oldRate != $newRate;
-
-            $startDate = Carbon::parse($request->start_date);
-            $expiryDate = $startDate->copy()->addYears((int) $request->investment_years);
-            $termMonths = $request->investment_years * 12;
-
-            $type = $request->filled('investment_type_id')
-                ? InvestmentType::find($request->investment_type_id)
-                : null;
-
-            $investment->update([
-                'member_id' => $request->member_id,
-                'investment_type_id' => $request->investment_type_id ?? $investment->investment_type_id,
-                'principal_amount' => $request->principal_amount,
-                'product_name' => $type?->investment_type_name ?? $investment->product_name,
-                'calculation_method' => $type && $type->isHpsm()
-                    ? $request->calculation_method
-                    : null,
-                'start_date' => $request->start_date,
-                'account_opening_date' => $request->account_opening_date ?? $request->start_date,
-                'gestation_date' => $request->gestation_maturity_date,
-                'term_months' => $termMonths,
-                'expiry_date' => $expiryDate,
-                'rate' => $newRate,
-                'rate_period' => 'annual',
-                'frequency' => 'monthly',
-                'status' => $request->status,
-                'notes' => $request->notes,
-            ]);
-
-            if ($investment->account) {
-                $investment->account->update([
-                    'account_opening_date' => $request->account_opening_date ?? $request->start_date,
-                    'account_closing_date' => $request->gestation_maturity_date,
-                    'account_notes' => $request->notes,
-                    'updated_by' => auth()->id(),
-                ]);
-            }
-
-            if ($rateChanged) {
-                RateHistory::create([
-                    'investment_id' => $investment->id,
-                    'old_rate' => $oldRate,
-                    'new_rate' => $newRate,
-                    'effective_date' => now()->toDateString(),
-                    'reason' => 'Rate updated via investment edit',
-                    'created_by' => auth()->id(),
-                ]);
-            }
-
-            DB::commit();
+            $investment = $this->investmentService->update($investment, $validator->validated());
 
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => true,
                     'message' => 'Investment updated successfully',
-                    'data' => $investment->load(['member', 'account', 'installments']),
+                    'data' => $investment,
                     'redirect' => route('investments.show', $investment),
                 ]);
             }
 
             return redirect()->route('investments.show', $investment)
                 ->with('success', 'Investment updated successfully.');
-        } catch (\Exception $e) {
-            DB::rollBack();
+        } catch (InvalidArgumentException $e) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            }
 
+            return redirect()->back()->with('error', $e->getMessage())->withInput();
+        } catch (\Exception $e) {
             if ($request->expectsJson()) {
                 return response()->json([
                     'success' => false,

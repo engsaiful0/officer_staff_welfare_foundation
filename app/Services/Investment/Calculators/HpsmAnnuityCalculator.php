@@ -51,7 +51,7 @@ final class HpsmAnnuityCalculator extends AbstractInvestmentCalculator
         }
         $totalProfit = $this->money($totalProfit);
         $sellingPrice = $this->money($principal + $totalProfit);
-        $maturity = $data['start_date']->copy()->addMonths($n)->toDateString();
+        $maturity = $data['start_date']->copy()->addMonthsNoOverflow($n)->toDateString();
 
         return [
             'product' => 'hpsm',

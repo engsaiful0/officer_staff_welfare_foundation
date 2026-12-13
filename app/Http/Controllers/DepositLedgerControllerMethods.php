@@ -34,9 +34,11 @@ trait DepositLedgerControllerMethods
         try {
             DB::beginTransaction();
 
+            $deposit = Deposit::whereKey($deposit->id)->lockForUpdate()->firstOrFail();
             $currentBalance = $deposit->current_balance;
             
             if ($request->amount > $currentBalance) {
+                DB::rollBack();
                 if ($request->expectsJson()) {
                     return response()->json([
                         'success' => false,
@@ -58,6 +60,10 @@ trait DepositLedgerControllerMethods
                 'description' => $request->description ?: 'Withdrawal',
                 'created_by' => auth()->id()
             ]);
+
+            // Entries can be back-dated, so later balances may change too
+            $deposit->recalculateLedger();
+            $ledgerEntry->refresh();
 
             DB::commit();
 
@@ -109,6 +115,7 @@ trait DepositLedgerControllerMethods
         try {
             DB::beginTransaction();
 
+            $deposit = Deposit::whereKey($deposit->id)->lockForUpdate()->firstOrFail();
             $currentBalance = $deposit->current_balance;
             $newBalance = $currentBalance + $request->amount;
 
@@ -122,6 +129,10 @@ trait DepositLedgerControllerMethods
                 'description' => $request->description ?: 'Interest accrual',
                 'created_by' => auth()->id()
             ]);
+
+            // Entries can be back-dated, so later balances may change too
+            $deposit->recalculateLedger();
+            $ledgerEntry->refresh();
 
             DB::commit();
 
@@ -173,6 +184,7 @@ trait DepositLedgerControllerMethods
         try {
             DB::beginTransaction();
 
+            $deposit = Deposit::whereKey($deposit->id)->lockForUpdate()->firstOrFail();
             $currentBalance = $deposit->current_balance;
             $newBalance = $currentBalance + $request->amount;
 
@@ -186,6 +198,10 @@ trait DepositLedgerControllerMethods
                 'description' => $request->description,
                 'created_by' => auth()->id()
             ]);
+
+            // Entries can be back-dated, so later balances may change too
+            $deposit->recalculateLedger();
+            $ledgerEntry->refresh();
 
             DB::commit();
 
@@ -237,6 +253,9 @@ trait DepositLedgerControllerMethods
         try {
             DB::beginTransaction();
 
+            $deposit = Deposit::whereKey($deposit->id)->lockForUpdate()->firstOrFail();
+            $this->assertEntryBelongsTo($deposit, $ledgerEntry);
+
             $ledgerEntry->update([
                 'amount' => $request->amount,
                 'entry_date' => $request->entry_date,
@@ -244,7 +263,7 @@ trait DepositLedgerControllerMethods
             ]);
 
             // Recalculate balances for all subsequent entries
-            $this->recalculateBalances($deposit);
+            $deposit->recalculateLedger();
 
             DB::commit();
 
@@ -280,8 +299,12 @@ trait DepositLedgerControllerMethods
         try {
             DB::beginTransaction();
 
+            $deposit = Deposit::whereKey($deposit->id)->lockForUpdate()->firstOrFail();
+            $this->assertEntryBelongsTo($deposit, $ledgerEntry);
+
             // Don't allow deletion of the initial deposit entry
-            if ($ledgerEntry->type === 'deposit' && $ledgerEntry->entry_date->format('Y-m-d') === $deposit->start_date->format('Y-m-d')) {
+            if ($ledgerEntry->type === 'deposit' && $ledgerEntry->entry_date->format('Y-m-d') === $deposit->start_date?->format('Y-m-d')) {
+                DB::rollBack();
                 if (request()->expectsJson()) {
                     return response()->json([
                         'success' => false,
@@ -294,7 +317,7 @@ trait DepositLedgerControllerMethods
             $ledgerEntry->delete();
 
             // Recalculate balances for all subsequent entries
-            $this->recalculateBalances($deposit);
+            $deposit->recalculateLedger();
 
             DB::commit();
 
@@ -321,28 +344,10 @@ trait DepositLedgerControllerMethods
         }
     }
 
-    /**
-     * Recalculate balances for all ledger entries
-     */
-    private function recalculateBalances(Deposit $deposit)
+    private function assertEntryBelongsTo(Deposit $deposit, LedgerEntry $ledgerEntry): void
     {
-        $entries = $deposit->ledgerEntries()
-            ->orderBy('entry_date', 'asc')
-            ->orderBy('created_at', 'asc')
-            ->get();
-
-        $runningBalance = 0;
-
-        foreach ($entries as $entry) {
-            if ($entry->type === 'deposit' || $entry->type === 'accrual' || $entry->type === 'interest') {
-                $runningBalance += $entry->amount;
-            } elseif ($entry->type === 'withdrawal') {
-                $runningBalance -= $entry->amount;
-            } elseif ($entry->type === 'adjustment') {
-                $runningBalance += $entry->amount;
-            }
-
-            $entry->update(['balance_after' => $runningBalance]);
+        if ($ledgerEntry->entity_type !== 'deposit' || (int) $ledgerEntry->entity_id !== (int) $deposit->id) {
+            throw new \RuntimeException('This ledger entry belongs to another account.');
         }
     }
 }

@@ -97,32 +97,13 @@ class InvestmentInstallment extends Model
      */
     public function calculateFine($paidDate = null)
     {
-        if ($paidDate === null) {
-            $paidDate = Carbon::now();
-        } elseif (is_string($paidDate)) {
-            $paidDate = Carbon::parse($paidDate);
-        }
+        $daysLate = $this->getDaysLate($paidDate);
 
-        // Only calculate fine if payment is late
-        if ($paidDate->lte($this->schedule_date)) {
+        if ($daysLate === 0 || ! $this->investment) {
             return 0;
         }
 
-        // Calculate days late
-        $daysLate = $paidDate->diffInDays($this->schedule_date);
-
-        // Get investment rate
-        $investment = $this->investment;
-        if (!$investment) {
-            return 0;
-        }
-
-        // Capital amount of month = principal_amount
-        $capitalAmount = $this->principal_amount;
-        $interestRate = $investment->rate; // Already in decimal form (e.g., 0.15 for 15%)
-
-        // Calculate fine: ((capital_amount * days_late) / 365) * interest_rate
-        $fine = (($capitalAmount * $daysLate) / 365) * $interestRate;
+        $fine = (((float) $this->principal_amount * $daysLate) / 365) * $this->investment->rate_fraction;
 
         return round($fine, 2);
     }
@@ -135,17 +116,11 @@ class InvestmentInstallment extends Model
      */
     public function getDaysLate($paidDate = null)
     {
-        if ($paidDate === null) {
-            $paidDate = Carbon::now();
-        } elseif (is_string($paidDate)) {
-            $paidDate = Carbon::parse($paidDate);
-        }
+        $paidDate = Carbon::parse($paidDate ?? Carbon::now())->startOfDay();
+        $dueDate = $this->schedule_date->copy()->startOfDay();
 
-        if ($paidDate->lte($this->schedule_date)) {
-            return 0;
-        }
-
-        return $paidDate->diffInDays($this->schedule_date);
+        // diffInDays() is signed in Carbon 3: due date first gives a positive number when late
+        return max(0, (int) $dueDate->diffInDays($paidDate));
     }
 
     /**

@@ -361,7 +361,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const scheduleDate = '{{ $installment->schedule_date->format("Y-m-d") }}';
     const principalAmount = {{ $installment->principal_amount }};
     const rent = {{ $installment->rent }};
-    const interestRate = {{ $investment->rate }};
+    const interestRate = {{ $investment->rate_fraction }};
 
     // Payment method change handler
     paymentMethodSelect.addEventListener('change', function() {

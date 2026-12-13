@@ -4,15 +4,21 @@ namespace App\Http\Controllers;
 
 use App\Models\Investment;
 use App\Models\InvestmentInstallment;
-use App\Models\LedgerEntry;
 use App\Models\PaymentMethod;
+use App\Services\Investment\InvestmentCollectionService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Carbon\Carbon;
+use InvalidArgumentException;
+use RuntimeException;
 
 class InvestmentPaymentController extends Controller
 {
+    public function __construct(
+        private readonly InvestmentCollectionService $collectionService
+    ) {
+    }
+
     /**
      * Payment Investment - Show all investments with pending installments
      */
@@ -219,100 +225,22 @@ class InvestmentPaymentController extends Controller
         }
 
         try {
-            DB::beginTransaction();
-
-            $paidDate = Carbon::parse($request->paid_date);
-            
-            // Calculate fine based on paid date
-            $fine = $installment->calculateFine($paidDate);
-            $daysLate = $installment->getDaysLate($paidDate);
-            
-            // Calculate base total (principal + rent + fine)
-            $baseTotal = (float)$installment->principal_amount + (float)$installment->rent + (float)$fine;
-            
-            // Get discount amount (default to 0 if not provided)
-            $discountAmount = (float)($request->discount_amount ?? 0);
-            
-            // Calculate net paid amount (base total - discount)
-            $netPaidAmount = $baseTotal - $discountAmount;
-            
-            // Ensure net paid amount is not negative
-            if ($netPaidAmount < 0) {
-                $netPaidAmount = 0;
-            }
-            
-            // Generate receipt number
-            $receiptNumber = $this->generateReceiptNumber();
-            
-            // Update installment
-            $installment->update([
-                'status' => 'paid',
-                'paid_date' => $paidDate,
-                'fine_amount' => $fine,
-                'discount_amount' => $discountAmount,
-                'total_amount' => $baseTotal,
-                'paid_by' => auth()->id(),
-                'payment_method_id' => $request->payment_method_id,
-                'transaction_reference' => $request->transaction_reference,
-                'receipt_number' => $receiptNumber,
-                'bank_name' => $request->bank_name,
-                'check_number' => $request->check_number,
-                'notes' => $request->notes
-            ]);
-
-            // Create ledger entry for payment
-            $investmentId = $investment->getKey();
-            $lastEntry = LedgerEntry::where('entity_type', 'investment')
-                ->where('entity_id', $investmentId)
-                ->orderBy('entry_date', 'desc')
-                ->orderBy('created_at', 'desc')
-                ->first();
-
-            $previousBalance = $lastEntry ? (float)$lastEntry->balance_after : (float)$investment->principal_amount;
-            $newBalance = $previousBalance - (float)$installment->principal_amount;
-
-            // Use net paid amount (base total - discount) for ledger entry
-            $ledgerAmount = $netPaidAmount;
-            
-            LedgerEntry::create([
-                'entity_type' => 'investment',
-                'entity_id' => $investmentId,
-                'entry_date' => $paidDate,
-                'type' => 'payment',
-                'amount' => (float)$ledgerAmount,
-                'principal_amount' => (float)$installment->principal_amount,
-                'interest_amount' => (float)$installment->rent,
-                'balance_after' => (float)$newBalance,
-                'description' => "Payment for installment #{$installment->installment_number}" . 
-                    ($fine > 0 ? " (Fine: $" . number_format($fine, 2) . " for {$daysLate} days late)" : "") .
-                    ($discountAmount > 0 ? " (Discount: $" . number_format($discountAmount, 2) . ", Net: $" . number_format($netPaidAmount, 2) . ")" : ""),
-                'created_by' => auth()->id()
-            ]);
-
-            // Update investment account if exists
-            if ($investment->account) {
-                $account = $investment->account;
-                $account->total_principal_paid = (float)$account->total_principal_paid + (float)$installment->principal_amount;
-                $account->total_rent_received = (float)$account->total_rent_received + (float)$installment->rent;
-                $account->total_payments_made = (float)$account->total_payments_made + (float)$ledgerAmount; // Use net paid amount
-                $account->total_installments_paid = (int)$account->total_installments_paid + 1;
-                $account->installments_paid_count = (int)$account->installments_paid_count + 1;
-                $account->installments_pending_count = max(0, (int)$account->installments_pending_count - 1);
-                $account->current_balance = (float)$newBalance;
-                $account->save();
+            if (! $investment->account) {
+                throw new RuntimeException('This investment has no account, so a payment cannot be recorded.');
             }
 
-            DB::commit();
+            // Same rules as the Investment Collection screen
+            $result = $this->collectionService->collect($investment->account, $installment, $validator->validated());
 
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => true,
                     'message' => 'Payment processed successfully',
                     'data' => [
-                        'installment' => $installment->fresh()->load('paymentMethod'),
-                        'fine' => $fine,
-                        'days_late' => $daysLate,
-                        'receipt_number' => $receiptNumber
+                        'installment' => $result['installment'],
+                        'fine' => $result['fine'],
+                        'days_late' => $result['days_late'],
+                        'receipt_number' => $result['receipt_number']
                     ]
                 ]);
             }
@@ -320,9 +248,13 @@ class InvestmentPaymentController extends Controller
             return redirect()->route('investments.payments.index', $investment)
                 ->with('success', 'Payment processed successfully.');
 
+        } catch (InvalidArgumentException|RuntimeException $e) {
+            if ($request->expectsJson() || $request->ajax()) {
+                return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
+            }
+
+            return redirect()->back()->with('error', $e->getMessage())->withInput();
         } catch (\Exception $e) {
-            DB::rollBack();
-            
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => false,
@@ -381,33 +313,4 @@ class InvestmentPaymentController extends Controller
         ]);
     }
 
-    /**
-     * Generate unique receipt number
-     * Format: RCP-YYYYMMDD-XXXXXX
-     */
-    private function generateReceiptNumber()
-    {
-        $prefix = 'RCP-' . date('Ymd') . '-';
-        $lastReceipt = InvestmentInstallment::where('receipt_number', 'like', $prefix . '%')
-            ->orderBy('receipt_number', 'desc')
-            ->first();
-
-        if ($lastReceipt) {
-            $lastNumber = (int) substr($lastReceipt->receipt_number, -6);
-            $newNumber = $lastNumber + 1;
-        } else {
-            $newNumber = 1;
-        }
-
-        $receiptNumber = $prefix . str_pad($newNumber, 6, '0', STR_PAD_LEFT);
-
-        // Ensure uniqueness
-        while (InvestmentInstallment::where('receipt_number', $receiptNumber)->exists()) {
-            $newNumber++;
-            $receiptNumber = $prefix . str_pad($newNumber, 6, '0', STR_PAD_LEFT);
-        }
-
-        return $receiptNumber;
-    }
 }
-
