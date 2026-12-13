@@ -1,0 +1,2 @@
+# Real member records: never serve these over the web
+Require all denied
